@@ -62,16 +62,18 @@ end
 async_future_prio(n_tiles) = async_future(n_tiles, true)
 
 # Same task graph as async_future, the trailing updates are submitted by several tasks
-function async_future_par(n_tiles)
+function async_future_par(n_tiles, use_priorities = false)
     ft_tiles[] = fill(nothing, n_tiles, n_tiles)
     for k in 1:n_tiles
-        submit_panel(k, n_tiles)
+        submit_panel(k, n_tiles, use_priorities)
         # Wait until the updates are submitted, not until they are finished
         Torcalia.wait(Future[
-            Torcalia.submit(submit_updates, (k + s):SUBMITTERS:n_tiles, k) for s in 1:min(SUBMITTERS, n_tiles - k)])
+            Torcalia.submit(submit_updates, (k + s):SUBMITTERS:n_tiles, k, use_priorities) for s in 1:min(SUBMITTERS, n_tiles - k)])
     end
     Torcalia.wait(ft_tiles[][n_tiles, n_tiles])
 end
+
+async_future_par_prio(n_tiles) = async_future_par(n_tiles, true)
 
 ###########################################################################
 # Synchronous variant
@@ -243,6 +245,7 @@ const VARIANTS = Dict(
     "async_future" => async_future,
     "async_future_prio" => async_future_prio,
     "async_future_par" => async_future_par,
+    "async_future_par_prio" => async_future_par_prio,
     "sync_future" => sync_future,
     "loop_flat" => loop_flat,
     "loop_nested" => loop_nested,

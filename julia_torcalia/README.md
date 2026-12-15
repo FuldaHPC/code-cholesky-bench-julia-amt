@@ -7,6 +7,7 @@
 | `async_future` | Fully asynchronous tasking using `Torcalia.Future`: one task per tile operation, dependencies are passed as futures (analogue of HPX `async_void`) |
 | `async_future_prio` | `async_future` with task priorities: POTRF and TRSM first, then the updates of the next panel |
 | `async_future_par` | Same task graph as `async_future`, but the trailing updates are submitted by 8 tasks in parallel |
+| `async_future_par_prio` | `async_future_par` with the priorities of `async_future_prio` |
 | `sync_future` | Manually synchronized tasking: the same tasks, but a barrier follows each of the POTRF, TRSM and SYRK/GEMM phases of every step |
 | `loop_flat` | Flat fork-join over the collapsed triangular (m, n) space using `Torcalia.map`, one chunk per worker |
 | `loop_nested` | Nested fork-join using two nested `Torcalia.map`, so that the chunks are submitted in parallel. Like HPX `loop_two`, but the outer loop runs over parts of equal size instead of rows |
@@ -53,6 +54,7 @@ The thread count is set with `--threads`. Every thread is pinned to its own core
 |----------|---------|-------------|
 | `--threads N` | all cores | Number of Torcalia workers, including the main thread |
 | `--modes MODE,...` | all | Run only the given variants |
+| `--placement interleave\|none` | `interleave` | Memory policy of the tile pages: spread round-robin over all NUMA nodes (like `ttg`), or the default (first touch). With `none` the result file name gets a `noplace_` tag. |
 
 ```bash
 sbatch run.sh
@@ -67,6 +69,8 @@ The matrices are generated with the same seeds and the same scheme as in the oth
 Idle workers sleep for `TORCALIA_WORKER_YIELDTIME` seconds before they look for tasks again. The benchmark sets it to 0.0001 if it is not set in the environment, Torcalia's default is 0.01.
 
 `patches/torcalia-0.1.2-systemsleep.patch` replaces `sleep` by `Libc.systemsleep` in these idle loops. Without it, runs with 16 or more threads occasionally stall for several seconds. The patch can be removed once this is fixed in Torcalia.
+
+Memory placement: with `--placement interleave` (the default) the tile pages are spread round-robin over all NUMA nodes, set with `set_mempolicy` on every Julia thread before the matrix is generated. This is Linux on x86_64 only and has no effect on a machine with a single NUMA node. On the two-node Otus machine (192 cores) it made no measurable difference against `none` (N = 32768 and 65536, 64 and 128 tiles); it is the default for machines with more NUMA domains, where first touch would leave a tile on the node of the thread that generated it. Pass `--placement none` to compare.
 
 Torcalia initializes MPI when it is loaded. The benchmark runs on one node only, so `run.sh` starts it with `srun --mpi=none`; with Slurm's PMIx plugin, the MPI library that comes with Julia aborts.
 

@@ -2,6 +2,27 @@ using Random
 
 const Tiled_matrix = Matrix{Matrix{Float64}}
 
+# Spreads the pages that the Julia threads touch from now on round-robin over all NUMA nodes (set_mempolicy,
+# MPOL_INTERLEAVE), so that the tiles do not end up on the node of the thread that generates them. Ignored where
+# the system call is not available.
+function interleave_memory()
+    (Sys.islinux() && Sys.ARCH === :x86_64 && isdir("/sys/devices/system/node")) || return
+    nodes = Int[]
+    for d in readdir("/sys/devices/system/node")
+        m = match(r"^node(\d+)$", d)
+        m === nothing || push!(nodes, parse(Int, m[1]))
+    end
+    length(nodes) > 1 || return
+    mask = zeros(UInt64, cld(maximum(nodes) + 1, 64))
+    for n in nodes
+        mask[n ÷ 64 + 1] |= UInt64(1) << (n % 64)
+    end
+    MPOL_INTERLEAVE = 3
+    Threads.@threads :static for _ in 1:Threads.nthreads()
+        ccall(:syscall, Clong, (Clong, Clong, Ptr{UInt64}, Culong), 238, MPOL_INTERLEAVE, mask, length(mask) * 64 + 1)
+    end
+end
+
 # Indices are zero-based, as in the seed of the other runtimes
 function gen_tile(row, col, N, n_tiles)
     # No-op path for task-overhead measurements: return an empty tile

@@ -16,8 +16,9 @@ include("core/src/cholesky_factor.jl")
 include("core/src/functions.jl")
 include("core/src/validate.jl")
 
-const OPTIONS = ["--loop", "--size_start", "--size_stop", "--tiles_start", "--tiles_stop", "--threads", "--modes"]
-const MODES = ["async_future", "async_future_prio", "async_future_par", "sync_future", "loop_flat", "loop_nested",
+const OPTIONS = ["--loop", "--size_start", "--size_stop", "--tiles_start", "--tiles_stop", "--threads", "--modes",
+                 "--placement"]
+const MODES = ["async_future", "async_future_prio", "async_future_par", "async_future_par_prio", "sync_future", "loop_flat", "loop_nested",
                "task_dataflow"]
 
 function fail(message)
@@ -57,7 +58,7 @@ function main()
     # cmdline arguments
     if "-h" in ARGS || "--help" in ARGS
         println("Usage: cholesky_julia_torcalia [--loop N] [--size_start N] [--size_stop N] [--tiles_start N] ",
-                "[--tiles_stop N] [--threads N] [--modes MODE,...]")
+                "[--tiles_stop N] [--threads N] [--modes MODE,...] [--placement interleave|none]")
         return
     end
     options = parse_args(ARGS)
@@ -87,6 +88,9 @@ function main()
         filter!(!=("task_dataflow"), modes)
     end
 
+    placement = get(options, "--placement", "interleave")
+    placement in ("interleave", "none") || fail("Unknown --placement '$placement' (expected interleave or none)")
+
     # Sequential BLAS, one pinned thread per core
     if !isempty(MKL_LIB)
         ENV["MKL_INTERFACE_LAYER"] = "ILP64"
@@ -97,6 +101,7 @@ function main()
     end
     BLAS.set_num_threads(1)
     Sys.islinux() && pinthreads(:cores)
+    placement == "interleave" && interleave_memory()
 
     Torcalia.set_logger_level(Base.CoreLogging.Error)
 
@@ -108,6 +113,7 @@ function main()
     if START_SIZE != STOP_SIZE
         runtime_file_path *= "size_"
     end
+    placement == "none" && (runtime_file_path *= "noplace_")
     runtime_file_path *= "$LOOP.txt"
 
     Torcalia.init() do
