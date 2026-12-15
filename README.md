@@ -15,6 +15,7 @@ Each runtime lives in its own directory and is a standalone CMake project. Its `
 | `cpp_standard/` | Standard C++ baseline: what the standard library alone provides (`std::async`, parallel algorithms) |
 | `starpu/` | [StarPU](https://starpu.gitlabpages.inria.fr/) |
 | `ttg/` | [TTG](https://github.com/TESSEorg/ttg) (PaRSEC backend) |
+| `julia_threads/` | Julia with its own threading (`@threads`, `@spawn`) |
 | `reference/` | Non-tiled LAPACKE / PLASMA baseline |
 
 ## Dependencies
