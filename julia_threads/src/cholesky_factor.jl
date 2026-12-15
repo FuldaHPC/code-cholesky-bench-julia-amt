@@ -1,28 +1,13 @@
-# Right-looking tiled Cholesky variants (counterpart of core/src/cholesky_factor.cpp).
-#
-#   forkjoin_naive    @threads over the outer loops only             (openmp for_naive / hpx loop_one)
-#   forkjoin_collapse trailing update flattened to one triangular    (openmp for_collapse / hpx loop_two)
-#                     index space
-#   task_sync         Threads.@spawn per tile op, @sync barrier      (openmp task_naive / hpx sync_future)
-#                     after each phase
-#   task_async        one task per tile op, ordered by the           (openmp task_depend / hpx async_void)
-#                     completion Tasks of its predecessors
-#   task_dataflow     one task per tile op, spawned when its last    (like task_async, but no task ever
-#                     predecessor has finished (atomic counters)      blocks in wait())
-#
-# tiles[m, n] with m >= n; the upper slots are undefined and never touched.
+# tiles[m, n] with m >= n, upper slots stay undefined
 
 function cholesky_forkjoin_naive!(tiles::Matrix{Matrix{Float64}}, T::Int)
     for k in 1:T
+        # POTRF: Compute Cholesky factor L
         potrf!(tiles[k, k])
         Threads.@threads :static for m in (k + 1):T
             trsm!(tiles[k, k], tiles[m, k])
         end
-        # outer trailing loop only; triangular inner loop stays sequential.
-        # :greedy hands out iterations one at a time (Julia >= 1.11) — the true
-        # analog of for_naive's schedule(dynamic,1) over this triangular
-        # per-row work. (@threads :dynamic would still carve nthreads
-        # contiguous chunks; only their thread assignment is dynamic.)
+        # Dynamic scheduling due to triangular structure, outer loop only
         Threads.@threads :greedy for m in (k + 1):T
             syrk!(tiles[m, m], tiles[m, k])
             for n in (k + 1):(m - 1)
@@ -33,11 +18,7 @@ function cholesky_forkjoin_naive!(tiles::Matrix{Matrix{Float64}}, T::Int)
     return nothing
 end
 
-# Map a 0-based linear index p to 1-based lower-triangular (row r, col c) with
-# r*(r-1)/2 + (c-1) == p, 1 <= c <= r. Allocation-free; the sqrt estimate is
-# corrected for floating-point error. Lets the collapsed trailing update expose
-# both (m, n) dimensions as a single flat parallel loop without materializing a
-# pair list (the C++ collapse(2) does this for free at compile time).
+# Linear index p (0-based) -> (row, col) of the lower triangle, 1-based
 @inline function tri_unrank(p::Int)
     r = Int(floor((1 + sqrt(1 + 8 * p)) / 2))
     while r * (r - 1) ÷ 2 > p
@@ -51,17 +32,12 @@ end
 
 function cholesky_forkjoin_collapse!(tiles::Matrix{Matrix{Float64}}, T::Int)
     for k in 1:T
+        # POTRF: Compute Cholesky factor L
         potrf!(tiles[k, k])
         Threads.@threads :static for m in (k + 1):T
             trsm!(tiles[k, k], tiles[m, k])
         end
-        # collapse(2) analog: expose both trailing-update dimensions as one
-        # flat triangular index space (allocation-free, see tri_unrank).
-        # :static to match the C++ for_collapse default `omp for collapse(2)`
-        # (GCC's standard, no-schedule path reported in the paper); the per-tile
-        # work is uniform so static balances without dynamic's overhead. (Cf.
-        # forkjoin_naive's trailing loop, which is :greedy to match for_naive's
-        # schedule(dynamic,1) over its triangular per-row work.)
+        # Collapsed trailing update, static schedule
         P = (T - k) * (T - k + 1) ÷ 2
         Threads.@threads :static for p in 0:(P - 1)
             r, c = tri_unrank(p)
@@ -79,6 +55,7 @@ end
 
 function cholesky_task_sync!(tiles::Matrix{Matrix{Float64}}, T::Int)
     for k in 1:T
+        # POTRF: Compute Cholesky factor L
         potrf!(tiles[k, k])
         @sync for m in (k + 1):T
             Threads.@spawn trsm!(tiles[k, k], tiles[m, k])
@@ -129,12 +106,8 @@ function cholesky_task_async!(tiles::Matrix{Matrix{Float64}}, T::Int)
 end
 
 
-# ---- task_dataflow ---------------------------------------------------------
-# task_async spawns every op up front and each task blocks in wait() on its predecessors, so tens of
-# thousands of parked tasks (one stack each) exist at once. Here op (M, N, K) -- the op that writes tile
-# (M, N) in step K -- has an atomic counter of unfinished predecessors; a finishing op decrements its
-# successors and spawns those that reach zero. The next op on the same tile runs inline on the finishing
-# thread (its tile is in that core's cache).
+# task_dataflow: every operation has a counter of unfinished predecessors and is spawned by the last one to finish,
+# no task waits. The next operation on the same tile runs on the same thread.
 
 struct FlowState
     tiles::Matrix{Matrix{Float64}}

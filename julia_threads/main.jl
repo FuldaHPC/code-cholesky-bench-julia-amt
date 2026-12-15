@@ -1,11 +1,3 @@
-# Sweep driver of the Julia Threads runtime. CLI and output format as in the C++ runtimes (see openmp/main.cpp), with
-# the Julia flag syntax `--key value`:
-#
-#   julia --project=. -t 8 main.jl --loop 1 --size_start 1024 --size_stop 4096 --tiles_start 16 --tiles_stop 16
-#
-# Results are appended to runtimes_julia_cholesky_<suffix>.txt in the working directory (;-separated).
-# Unknown flags are an error (the C++ parsers ignore them silently).
-
 include(joinpath(@__DIR__, "src", "CholeskyBench.jl"))
 using .CholeskyBench
 using LinearAlgebra: BLAS
@@ -13,8 +5,7 @@ using Printf
 using ThreadPinning
 
 const ALL_MODES = ["forkjoin_naive", "forkjoin_collapse", "task_sync", "task_async", "task_dataflow"]
-# One Julia task (own stack) per tile op: above this tile count the task modes are not run and report nan
-# (cf. the 128-tile limit of cpp_standard). Override with --task_tiles_max.
+# Task modes above --task_tiles_max tiles are skipped (nan), one Julia task per tile operation
 const TASK_MODES = ("task_sync", "task_async", "task_dataflow")
 
 function parse_args(args)
@@ -47,13 +38,11 @@ function main(args)
     modes = split(opts["modes"], ",")
     foreach(m -> haskey(VARIANTS, m) || error("unknown mode: $m"), modes)
 
-    # BLAS: the tiled runtimes use a sequential OpenBLAS (parallelism at the tile level only). CHOLESKY_BLAS_LIB points
-    # at the same library as the C++ runtimes: an ILP64 build with symbol suffix 64_ (see README). An LP64 library turns
-    # every BLAS call into a silent no-op (residual 1.0 under --validate).
+    # Sequential ILP64 OpenBLAS (symbol suffix 64_), the same library as the other runtimes
     blaslib = get(ENV, "CHOLESKY_BLAS_LIB", "")
     isempty(blaslib) || BLAS.lbt_forward(blaslib; clear = true)
     BLAS.set_num_threads(1)
-    # One thread per core, like OMP_PROC_BIND=close / OMP_PLACES=cores and HPX. CHOLESKY_NO_PIN=1 disables it.
+    # One thread per core
     if get(ENV, "CHOLESKY_NO_PIN", "") != "1"
         try
             pinthreads(:cores)
@@ -64,7 +53,7 @@ function main(args)
     set_compute!(!noop)
     impl = noop ? "julianoop" : "julia"
 
-    # Warm-up: compile every mode before the timed sweep.
+    # Warm-up (JIT compilation)
     for mode in modes, _ in 1:3
         wt = gen_tiled_matrix(512, 16)
         run_cholesky!(wt, 16, mode)
@@ -88,7 +77,7 @@ function main(args)
                             values *= ";nan"; continue
                         end
                         tiles = gen_tiled_matrix(size, n_tiles)
-                        GC.gc()   # garbage of the previous matrix is not charged to the factorization
+                        GC.gc()
                         t = run_cholesky!(tiles, n_tiles, mode)
                         values *= ";" * @sprintf("%.6f", t)
                         if validate

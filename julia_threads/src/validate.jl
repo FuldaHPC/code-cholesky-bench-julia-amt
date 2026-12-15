@@ -1,9 +1,4 @@
-# Residual validation — mirrors the C++ core/src/validate.cpp approach:
-# regenerate the original A tile-by-tile (the generator is deterministic)
-# and reconstruct (L L')_{m,n} = sum_{k<=n} L_{m,k} L_{n,k}' blockwise.
-# Diagonal L tiles are copied with their strict upper triangle zeroed;
-# off-diagonal tiles count twice in the Frobenius sums (they stand in for
-# the unstored transposed block).
+# Relative residual ||A - L L^T||_F / ||A||_F: A is regenerated tile by tile, L L^T is rebuilt blockwise
 
 using LinearAlgebra
 
