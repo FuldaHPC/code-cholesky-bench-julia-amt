@@ -14,7 +14,7 @@
 SCRIPT_DIR="$(pwd)"
 
 # Fork-join variants
-srun --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_julia_torcalia" \
+srun --mpi=none --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_julia_torcalia" \
   --threads 128 \
   --modes loop_flat,loop_nested \
   --loop 20 \
@@ -26,7 +26,7 @@ srun --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_julia_torcalia" \
 # Task variants: Torcalia keeps the descriptors of all tasks until the program ends (about 10 KB per
 # task), so start a new process per tile count and stop at 128 tiles
 for TILES in 4 8 16 32 64 128; do
-  srun --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_julia_torcalia" \
+  srun --mpi=none --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_julia_torcalia" \
     --threads 128 \
     --modes async_future,async_future_prio,async_future_par,sync_future,task_dataflow \
     --loop 20 \

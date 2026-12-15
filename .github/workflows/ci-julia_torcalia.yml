@@ -31,7 +31,7 @@ jobs:
         run: |
           spack compiler find
           spack external find
-          spack install --no-check-signature julia@1.12.6 ^openblas@0.3.34 threads=none
+          spack install --no-check-signature julia@1.12.6 cpu_target=native ^openblas@0.3.34 threads=none
 
       - name: Push to binary cache
         run: |

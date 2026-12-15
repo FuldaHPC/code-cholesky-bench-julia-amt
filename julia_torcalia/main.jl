@@ -1,4 +1,4 @@
-# Written by compile.sh: ENABLE_VALIDATION, DISABLE_COMPUTATION
+# Written by compile.sh: MKL_LIB, ENABLE_VALIDATION, DISABLE_COMPUTATION
 include("build/options.jl")
 
 # Idle workers sleep this long (in seconds) before they look for tasks again. Torcalia's default of
@@ -88,7 +88,13 @@ function main()
     end
 
     # Sequential BLAS, one pinned thread per core
-    haskey(ENV, "CHOLESKY_BLAS_LIB") && BLAS.lbt_forward(ENV["CHOLESKY_BLAS_LIB"]; clear = true)
+    if !isempty(MKL_LIB)
+        ENV["MKL_INTERFACE_LAYER"] = "ILP64"
+        ENV["MKL_THREADING_LAYER"] = "SEQUENTIAL"
+        BLAS.lbt_forward(MKL_LIB; clear = true)
+    elseif haskey(ENV, "CHOLESKY_BLAS_LIB")
+        BLAS.lbt_forward(ENV["CHOLESKY_BLAS_LIB"]; clear = true)
+    end
     BLAS.set_num_threads(1)
     Sys.islinux() && pinthreads(:cores)
 
