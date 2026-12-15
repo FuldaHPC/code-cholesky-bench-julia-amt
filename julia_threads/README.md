@@ -14,8 +14,7 @@ four layers as the C++ runtimes: `main.jl`, `src/cholesky_factor.jl`, `src/adapt
 | `task_async` | One task per tile operation, each waiting on the completion tasks of its predecessors |
 | `task_dataflow` | One task per tile operation, spawned only when its last predecessor has finished (atomic counters); no task ever blocks in `wait()` |
 
-All modes call the same kernels in the same per-tile order, so the factors are bitwise identical. POTRF is `dpotrf2`, as in the C++
-runtimes (not Julia's blocked `LAPACK.potrf!`).
+All modes call the same kernels in the same per-tile order, so the factors are bitwise identical. POTRF is `LAPACK.potrf!` (`dpotrf`).
 
 ## Limits
 
