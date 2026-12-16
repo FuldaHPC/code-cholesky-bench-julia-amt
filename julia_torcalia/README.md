@@ -20,9 +20,9 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 
 | Dependency | |
 |---|---|
-| Julia 1.12 | ✓ (Torcalia 0.1.2 does not support newer versions) |
+| Julia 1.12 | ✓ (Torcalia 0.1.3 does not support newer versions) |
 | OpenBLAS 0.3.34 (sequential, `+ilp64 symbol_suffix=64_`) | ✓ (comes with Julia when installed via Spack) |
-| [Torcalia.jl](https://github.com/CEID-HPCLAB/Torcalia.jl) 0.1.2 | ✓ (installed and patched by `compile.sh`) |
+| [Torcalia.jl](https://github.com/CEID-HPCLAB/Torcalia.jl) 0.1.3 | ✓ (installed by `compile.sh`) |
 
 ```bash
 spack install julia@1.12.6 cpu_target=native ^openblas@0.3.34 threads=none
@@ -65,10 +65,6 @@ sbatch run.sh
 Julia compiles a function when it is called for the first time. Every variant therefore runs once on a small matrix before the measurements. Garbage is collected before each measurement; collections during the factorization count towards its runtime.
 
 The matrices are generated with the same seeds and the same scheme as in the other runtimes, but with Julia's random numbers, so their entries differ.
-
-Idle workers sleep for `TORCALIA_WORKER_YIELDTIME` seconds before they look for tasks again. The benchmark sets it to 0.0001 if it is not set in the environment, Torcalia's default is 0.01.
-
-`patches/torcalia-0.1.2-systemsleep.patch` replaces `sleep` by `Libc.systemsleep` in these idle loops. Without it, runs with 16 or more threads occasionally stall for several seconds. The patch can be removed once this is fixed in Torcalia.
 
 Torcalia initializes MPI when it is loaded. The benchmark runs on one node only, so `run.sh` starts it with `srun --mpi=none`; with Slurm's PMIx plugin, the MPI library that comes with Julia aborts.
 

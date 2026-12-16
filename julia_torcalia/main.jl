@@ -1,10 +1,6 @@
 # Written by compile.sh: MKL_LIB, ENABLE_VALIDATION, DISABLE_COMPUTATION
 include("build/options.jl")
 
-# Idle workers sleep this long (in seconds) before they look for tasks again. Torcalia's default of
-# 0.01 is longer than most tiles take. Has to be set before Torcalia is loaded.
-get!(ENV, "TORCALIA_WORKER_YIELDTIME", "0.0001")
-
 using LinearAlgebra: BLAS
 using Printf
 using ThreadPinning

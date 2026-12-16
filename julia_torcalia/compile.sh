@@ -78,10 +78,8 @@ const ENABLE_VALIDATION = $([[ "$ENABLE_VALIDATION" == "ON" ]] && echo true || e
 const DISABLE_COMPUTATION = $([[ "$DISABLE_COMPUTATION" == "ON" ]] && echo true || echo false)
 OPTIONS
 
-# Torcalia 0.1.2 is not in the Julia registry. The patch replaces sleep in the idle loops of the
-# workers (see README.md).
-git clone --quiet --depth 1 --branch v0.1.2 https://github.com/CEID-HPCLAB/Torcalia.jl build/Torcalia.jl
-patch -d build/Torcalia.jl/Torcalia -p1 <patches/torcalia-0.1.2-systemsleep.patch
+# Torcalia 0.1.3 is not in the Julia registry.
+git clone --quiet --depth 1 --branch v0.1.3 https://github.com/CEID-HPCLAB/Torcalia.jl build/Torcalia.jl
 
 cp Project.toml build/
 julia --project=build -e '
