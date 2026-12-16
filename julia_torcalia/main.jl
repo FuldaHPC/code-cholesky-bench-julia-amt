@@ -16,10 +16,8 @@ include("core/src/cholesky_factor.jl")
 include("core/src/functions.jl")
 include("core/src/validate.jl")
 
-const OPTIONS = ["--loop", "--size_start", "--size_stop", "--tiles_start", "--tiles_stop", "--threads", "--modes",
-                 "--placement"]
-const MODES = ["async_future", "async_future_prio", "async_future_par", "async_future_par_prio", "sync_future", "loop_flat", "loop_nested",
-               "task_dataflow"]
+const OPTIONS = ["--loop", "--size_start", "--size_stop", "--tiles_start", "--tiles_stop", "--threads", "--modes"]
+const MODES = ["async_void", "async_void_prio", "async_void_par", "sync_future", "loop_one", "loop_two", "loop_flat"]
 
 function fail(message)
     println(stderr, message)
@@ -58,7 +56,7 @@ function main()
     # cmdline arguments
     if "-h" in ARGS || "--help" in ARGS
         println("Usage: cholesky_julia_torcalia [--loop N] [--size_start N] [--size_stop N] [--tiles_start N] ",
-                "[--tiles_stop N] [--threads N] [--modes MODE,...] [--placement interleave|none]")
+                "[--tiles_stop N] [--threads N] [--modes MODE,...]")
         return
     end
     options = parse_args(ARGS)
@@ -82,14 +80,6 @@ function main()
     for mode in modes
         mode in MODES || fail("Unknown mode '$mode' (expected $(join(MODES, ", ")))")
     end
-    # Its main thread waits for tasks that another worker has to execute
-    if Threads.nthreads() == 1 && "task_dataflow" in modes
-        println(stderr, "task_dataflow needs at least 2 threads, skipping it")
-        filter!(!=("task_dataflow"), modes)
-    end
-
-    placement = get(options, "--placement", "interleave")
-    placement in ("interleave", "none") || fail("Unknown --placement '$placement' (expected interleave or none)")
 
     # Sequential BLAS, one pinned thread per core
     if !isempty(MKL_LIB)
@@ -101,7 +91,6 @@ function main()
     end
     BLAS.set_num_threads(1)
     Sys.islinux() && pinthreads(:cores)
-    placement == "interleave" && interleave_memory()
 
     Torcalia.set_logger_level(Base.CoreLogging.Error)
 
@@ -113,7 +102,6 @@ function main()
     if START_SIZE != STOP_SIZE
         runtime_file_path *= "size_"
     end
-    placement == "none" && (runtime_file_path *= "noplace_")
     runtime_file_path *= "$LOOP.txt"
 
     Torcalia.init() do
