@@ -16,7 +16,7 @@ SCRIPT_DIR="$(pwd)"
 # Fork-join variants
 srun --mpi=none --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_julia_torcalia" \
   --threads 128 \
-  --modes loop_flat,loop_nested \
+  --modes loop_one,loop_two,loop_flat \
   --loop 20 \
   --size_start 65536 \
   --size_stop 65536 \
@@ -28,7 +28,7 @@ srun --mpi=none --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_julia_torcalia" \
 for TILES in 4 8 16 32 64 128; do
   srun --mpi=none --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_julia_torcalia" \
     --threads 128 \
-    --modes async_future,async_future_prio,async_future_par,sync_future,task_dataflow \
+    --modes async_void,async_void_prio,async_void_par,sync_future \
     --loop 20 \
     --size_start 65536 \
     --size_stop 65536 \

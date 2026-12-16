@@ -50,7 +50,7 @@ function submit_updates(rows, k, use_priorities = false)
     end
 end
 
-function async_future(n_tiles, use_priorities = false)
+function async_void(n_tiles, use_priorities = false)
     ft_tiles[] = fill(nothing, n_tiles, n_tiles)
     for k in 1:n_tiles
         submit_panel(k, n_tiles, use_priorities)
@@ -59,10 +59,10 @@ function async_future(n_tiles, use_priorities = false)
     Torcalia.wait(ft_tiles[][n_tiles, n_tiles])
 end
 
-async_future_prio(n_tiles) = async_future(n_tiles, true)
+async_void_prio(n_tiles) = async_void(n_tiles, true)
 
-# Same task graph as async_future, the trailing updates are submitted by several tasks
-function async_future_par(n_tiles, use_priorities = false)
+# Same task graph as async_void, the trailing updates are submitted by several tasks
+function async_void_par(n_tiles, use_priorities = false)
     ft_tiles[] = fill(nothing, n_tiles, n_tiles)
     for k in 1:n_tiles
         submit_panel(k, n_tiles, use_priorities)
@@ -72,8 +72,6 @@ function async_future_par(n_tiles, use_priorities = false)
     end
     Torcalia.wait(ft_tiles[][n_tiles, n_tiles])
 end
-
-async_future_par_prio(n_tiles) = async_future_par(n_tiles, true)
 
 ###########################################################################
 # Synchronous variant
@@ -141,115 +139,45 @@ function loop_flat(n_tiles)
     potrf_task(n_tiles)
 end
 
-inner_loop(part, f, chunk_size, k) = Torcalia.map(f, part; args = (k,), chunksize = chunk_size)
+# Row m of the trailing update: SYRK on the diagonal tile and GEMM on the tiles left of it
+update_tile(n, m, k) = n == m ? syrk_task(m, k) : gemm_task(m, n, k)
 
-# Two nested loops: the outer one over about sqrt(chunks) parts of the range, the inner one over the
-# chunks of a part (two chunks per worker in total). The chunks are thus submitted in parallel.
-function nested_loop(f, range, k)
-    chunk_size = cld(length(range), 2 * Int(Torcalia.num_workers()))
-    n_chunks = cld(length(range), chunk_size)
-    part_size = chunk_size * cld(n_chunks, isqrt(n_chunks))
-    parts = collect(Iterators.partition(range, part_size))
-    Torcalia.map(inner_loop, parts; args = (f, chunk_size, k), chunksize = 1)
-end
-
-function loop_nested(n_tiles)
+# The outer loop runs over the rows, one row per chunk. The row itself runs sequentially.
+function loop_one(n_tiles)
     for k in 1:(n_tiles - 1)
         # POTRF: Compute Cholesky factor L
         potrf_task(k)
         # TRSM: Solve X * L^T = A
-        nested_loop(trsm_task, (k + 1):n_tiles, k)
-        # Collapsed trailing update
-        r = n_tiles - k
-        P = r * (r + 1) ÷ 2
-        nested_loop(update_task, 0:(P - 1), k)
+        Torcalia.map(trsm_task, (k + 1):n_tiles; args = (k,))
+        Torcalia.map(update_row, (k + 1):n_tiles; args = (k,), chunksize = 1)
     end
     potrf_task(n_tiles)
 end
 
-###########################################################################
-# Dataflow without futures: every operation counts its unfinished predecessors, the last predecessor
-# submits it. The counters belong to the benchmark, Torcalia only sees tasks without dependencies.
+update_row(m, k) = foreach(n -> update_tile(n, m, k), (k + 1):m)
 
-mutable struct Dataflow
-    const n_tiles::Int
-    const pending::AtomicMemory{Int8}     # entry (m, n, k), see pending_index
-    @atomic panel::Union{Nothing,Future}  # last submitted POTRF or TRSM
-    @atomic finished::Bool
-end
-
-const dataflow = Ref{Dataflow}()
-
-pending_index(m, n, k, n_tiles) = ((k - 1) * n_tiles + n - 1) * n_tiles + m
-
-function release(m, n, k)
-    df = dataflow[]
-    left = @atomic df.pending[pending_index(m, n, k, df.n_tiles)] -= Int8(1)
-    left == 0 || return
-    task = Torcalia.submit(dataflow_task, m, n, k)
-    if n == k
-        @atomic df.panel = task
-    end
-end
-
-function dataflow_task(m, n, k)
-    n_tiles = dataflow[].n_tiles
-    if m == k
+# Like loop_one, but the row is a parallel loop again
+function loop_two(n_tiles)
+    for k in 1:(n_tiles - 1)
         # POTRF: Compute Cholesky factor L
         potrf_task(k)
-        for i in (k + 1):n_tiles
-            release(i, k, k)
-        end
-        k == n_tiles && @atomic dataflow[].finished = true
-    elseif n == k
         # TRSM: Solve X * L^T = A
-        trsm_task(m, k)
-        for j in (k + 1):m
-            release(m, j, k)
-        end
-        for i in (m + 1):n_tiles
-            release(i, m, k)
-        end
-    else
-        # SYRK: A = A - B * B^T or GEMM: C = C - A * B^T
-        m == n ? syrk_task(m, k) : gemm_task(m, n, k)
-        release(m, n, k + 1)
+        Torcalia.map(trsm_task, (k + 1):n_tiles; args = (k,))
+        Torcalia.map(update_row_par, (k + 1):n_tiles; args = (k,), chunksize = 1)
     end
-    return nothing
+    potrf_task(n_tiles)
 end
 
-# Predecessors: the previous update of the tile and the tiles of panel k that are read
-function predecessors(m, n, k)
-    previous = k > 1 ? 1 : 0
-    m == k && return previous
-    return previous + ((n == k || m == n) ? 1 : 2)
-end
-
-function task_dataflow(n_tiles)
-    pending = AtomicMemory{Int8}(undef, n_tiles^3)
-    for k in 1:n_tiles, n in k:n_tiles, m in n:n_tiles
-        @atomic :monotonic pending[pending_index(m, n, k, n_tiles)] = Int8(predecessors(m, n, k))
-    end
-    df = dataflow[] = Dataflow(n_tiles, pending, nothing, false)
-    @atomic df.panel = Torcalia.submit(dataflow_task, 1, 1, 1)
-    # Wait for the panels one after the other, Torcalia.wait executes other tasks in the meantime
-    waited = nothing
-    while !(@atomic df.finished)
-        panel = @atomic df.panel
-        panel === waited ? GC.safepoint() : Torcalia.wait(panel)
-        waited = panel
-    end
-end
+update_row_par(m, k) = Torcalia.map(update_tile, (k + 1):m; args = (m, k))
 
 const VARIANTS = Dict(
-    "async_future" => async_future,
-    "async_future_prio" => async_future_prio,
-    "async_future_par" => async_future_par,
-    "async_future_par_prio" => async_future_par_prio,
+    "async_void" => async_void,
+    "async_void_prio" => async_void_prio,
+    "async_void_par" => async_void_par,
     "sync_future" => sync_future,
+    "loop_one" => loop_one,
+    "loop_two" => loop_two,
     "loop_flat" => loop_flat,
-    "loop_nested" => loop_nested,
-    "task_dataflow" => task_dataflow,
 )
 
 function right_looking_cholesky_tiled(variant, tiled_matrix)
