@@ -32,15 +32,25 @@ for TILES in 4 8 16 32 64 128 256 512 1024; do
   done
 done
 
-# Task variants: Torcalia keeps the descriptors of all tasks until the program ends (about 10 KB per
-# task), so start a new process per tile count and stop at 128 tiles
-for TILES in 4 8 16 32 64 128; do
-  srun --mpi=none --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_julia_torcalia" \
-    --threads 128 \
-    --modes async_void,async_void_prio,async_void_par,sync_future \
-    --loop 20 \
-    --size_start 65536 \
-    --size_stop 65536 \
-    --tiles_start "$TILES" \
-    --tiles_stop "$TILES"
+# Task variants: as above, and from 256 tiles on every variant in its own process (one run of
+# async_void at 512 tiles creates 22.5 million tasks)
+TASK_MODES="async_void,async_void_prio,async_void_par,sync_future"
+for TILES in 4 8 16 32 64 128 256 512 1024; do
+  MODES="$TASK_MODES"
+  [[ "$TILES" -ge 256 ]] && MODES="${TASK_MODES//,/ }"
+  RUNS_PER_PROCESS=20
+  [[ "$TILES" -eq 512 ]] && RUNS_PER_PROCESS=5
+  [[ "$TILES" -eq 1024 ]] && RUNS_PER_PROCESS=1
+  for MODE in $MODES; do
+    for ((RUN = 0; RUN < 20; RUN += RUNS_PER_PROCESS)); do
+      srun --mpi=none --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_julia_torcalia" \
+        --threads 128 \
+        --modes "$MODE" \
+        --loop "$RUNS_PER_PROCESS" \
+        --size_start 65536 \
+        --size_stop 65536 \
+        --tiles_start "$TILES" \
+        --tiles_stop "$TILES"
+    done
+  done
 done
