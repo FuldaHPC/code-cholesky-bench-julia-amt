@@ -30,7 +30,7 @@ jobs:
       - name: Install dependencies
         run: |
           spack compiler find
-          spack external find
+          spack external find --exclude openssl
           spack install --no-check-signature julia@1.12.6 cpu_target=native ^openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none
 
       - name: Push to binary cache
