@@ -31,7 +31,7 @@ jobs:
         run: |
           spack compiler find
           spack external find
-          spack install --no-check-signature julia@1.12.6 cpu_target=native ^openblas@0.3.34 threads=none
+          spack install --no-check-signature julia@1.12.6 cpu_target=native ^openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none
 
       - name: Push to binary cache
         run: |
@@ -41,7 +41,7 @@ jobs:
       - name: Build and validate
         working-directory: julia_torcalia
         run: |
-          eval $(spack load --sh julia@1.12.6 ^openblas@0.3.34 threads=none)
+          eval $(spack load --sh julia@1.12.6 ^openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none)
           ENABLE_VALIDATION=ON ./compile.sh
           ./build/cholesky_julia_torcalia \
             --threads 2 \

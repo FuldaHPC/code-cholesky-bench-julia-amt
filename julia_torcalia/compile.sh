@@ -56,7 +56,7 @@ fi
 if command -v spack &>/dev/null; then
   echo "Spack command found. Loading libraries."
   # Julia built against the sequential OpenBLAS of the other runtimes (see README.md)
-  spack load julia@1.12.6 ^openblas@0.3.34 threads=none ||
+  spack load julia@1.12.6 ^openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none ||
     echo "Could not load julia with Spack. Relying on julia in PATH."
 else
   echo "Spack command not found. Relying on julia in PATH."
