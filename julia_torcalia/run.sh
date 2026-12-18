@@ -13,15 +13,24 @@
 # Resolve directory where the script is located
 SCRIPT_DIR="$(pwd)"
 
-# Fork-join variants
-srun --mpi=none --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_julia_torcalia" \
-  --threads 128 \
-  --modes loop_one,loop_two,loop_flat \
-  --loop 20 \
-  --size_start 65536 \
-  --size_stop 65536 \
-  --tiles_start 4 \
-  --tiles_stop 1024
+# Fork-join variants: Torcalia keeps the descriptors of all tasks until the program ends, so start a
+# new process per tile count. From 512 tiles on, a process would run out of memory before the 20 runs
+# are done (about 20 GB more per run at 512 tiles), so the runs are split over several processes.
+for TILES in 4 8 16 32 64 128 256 512 1024; do
+  RUNS_PER_PROCESS=20
+  [[ "$TILES" -eq 512 ]] && RUNS_PER_PROCESS=5
+  [[ "$TILES" -eq 1024 ]] && RUNS_PER_PROCESS=1
+  for ((RUN = 0; RUN < 20; RUN += RUNS_PER_PROCESS)); do
+    srun --mpi=none --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_julia_torcalia" \
+      --threads 128 \
+      --modes loop_one,loop_two,loop_flat \
+      --loop "$RUNS_PER_PROCESS" \
+      --size_start 65536 \
+      --size_stop 65536 \
+      --tiles_start "$TILES" \
+      --tiles_stop "$TILES"
+  done
+done
 
 # Task variants: Torcalia keeps the descriptors of all tasks until the program ends (about 10 KB per
 # task), so start a new process per tile count and stop at 128 tiles
