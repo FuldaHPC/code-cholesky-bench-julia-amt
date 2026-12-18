@@ -1,102 +1,161 @@
-include(joinpath(@__DIR__, "src", "CholeskyBench.jl"))
-using .CholeskyBench
+# Written by compile.sh: MKL_LIB, ENABLE_VALIDATION, DISABLE_COMPUTATION
+include("build/options.jl")
+
 using LinearAlgebra: BLAS
 using Printf
 using ThreadPinning
 
-const ALL_MODES = ["forkjoin_naive", "forkjoin_collapse", "task_sync", "task_async", "task_dataflow"]
-# Task modes above --task_tiles_max tiles are skipped (nan), one Julia task per tile operation
-const TASK_MODES = ("task_sync", "task_async", "task_dataflow")
+include("core/src/adapter_cblas_fp64.jl")
+include("core/src/tile_generation.jl")
+include("core/src/cholesky_factor.jl")
+include("core/src/functions.jl")
+include("core/src/validate.jl")
 
+const OPTIONS = ["--loop", "--size_start", "--size_stop", "--tiles_start", "--tiles_stop", "--threads", "--modes"]
+const MODES = ["forkjoin_naive", "forkjoin_collapse", "task_sync", "task_async", "task_dataflow"]
+
+function fail(message)
+    println(stderr, message)
+    exit(1)
+end
+
+# Options are written "--name value" or "--name=value"
 function parse_args(args)
-    opts = Dict{String,Any}("loop" => 1, "size_start" => 32, "size_stop" => 128, "tiles_start" => 16, "tiles_stop" => 32,
-                            "task_tiles_max" => 128, "validate" => false, "noop" => false, "modes" => join(ALL_MODES, ","))
+    options = Dict{String,String}()
     i = 1
     while i <= length(args)
-        a = args[i]
-        if a == "--validate"
-            opts["validate"] = true
-        elseif a == "--noop"
-            opts["noop"] = true
-        elseif a == "--modes" && i < length(args)
-            opts["modes"] = args[i + 1]; i += 1
-        elseif startswith(a, "--") && i < length(args) && haskey(opts, a[3:end]) && opts[a[3:end]] isa Int
-            opts[a[3:end]] = parse(Int, args[i + 1]); i += 1
-        else
-            error("unknown argument: $a")
+        name, value = occursin("=", args[i]) ? split(args[i], "="; limit = 2) : (args[i], nothing)
+        name in OPTIONS || fail("Unknown option $name")
+        haskey(options, name) && fail("Repeated option $name")
+        if value === nothing
+            i += 1
+            i <= length(args) || fail("Missing value for $name")
+            value = args[i]
         end
+        options[name] = value
         i += 1
     end
-    return opts
+    return options
 end
 
-function main(args)
-    opts = parse_args(args)
-    LOOP = opts["loop"]
-    validate, noop = opts["validate"], opts["noop"]
-    (noop && validate) && error("--noop and --validate are mutually exclusive")
-    modes = split(opts["modes"], ",")
-    foreach(m -> haskey(VARIANTS, m) || error("unknown mode: $m"), modes)
+# Positive integer, anything else ends the program
+function arg_value(options, name, fallback)
+    haskey(options, name) || return fallback
+    value = tryparse(Int, options[name])
+    (value === nothing || !(0 < value <= 2^40)) && fail("Invalid value for $name: '$(options[name])'")
+    return value
+end
 
-    # Sequential ILP64 OpenBLAS (symbol suffix 64_), the same library as the other runtimes
-    blaslib = get(ENV, "CHOLESKY_BLAS_LIB", "")
-    isempty(blaslib) || BLAS.lbt_forward(blaslib; clear = true)
+function main()
+    ###########################################################################
+    # cmdline arguments
+    if "-h" in ARGS || "--help" in ARGS
+        println("Usage: cholesky_julia_threads [--loop N] [--size_start N] [--size_stop N] [--tiles_start N] ",
+                "[--tiles_stop N] [--threads N] [--modes MODE,...]")
+        return
+    end
+    options = parse_args(ARGS)
+    LOOP = arg_value(options, "--loop", 1)
+
+    START_SIZE = arg_value(options, "--size_start", 32)
+    STOP_SIZE = arg_value(options, "--size_stop", 128)
+    STEP_SIZE = 2
+
+    START_TILES = arg_value(options, "--tiles_start", 16)
+    STOP_TILES = arg_value(options, "--tiles_stop", 32)
+    STEP_TILES = 2
+
+    # All combinations where the problem size is divisible by the tile count
+    sizes = [START_SIZE * STEP_SIZE^i for i in 0:40 if START_SIZE * STEP_SIZE^i <= STOP_SIZE]
+    tile_counts = [START_TILES * STEP_TILES^i for i in 0:40 if START_TILES * STEP_TILES^i <= STOP_TILES]
+    combinations = [(size, n_tiles) for n_tiles in tile_counts for size in sizes if size % n_tiles == 0]
+    isempty(combinations) && fail("No problem size in the range is divisible by a tile count in the range")
+
+    modes = haskey(options, "--modes") ? split(options["--modes"], ",") : copy(MODES)
+    for mode in modes
+        mode in MODES || fail("Unknown mode '$mode' (expected $(join(MODES, ", ")))")
+    end
+
+    # Sequential BLAS, one pinned thread per core
+    if !isempty(MKL_LIB)
+        ENV["MKL_INTERFACE_LAYER"] = "ILP64"
+        ENV["MKL_THREADING_LAYER"] = "SEQUENTIAL"
+        BLAS.lbt_forward(MKL_LIB; clear = true)
+    elseif haskey(ENV, "CHOLESKY_BLAS_LIB")
+        BLAS.lbt_forward(ENV["CHOLESKY_BLAS_LIB"]; clear = true)
+    end
     BLAS.set_num_threads(1)
-    # One thread per core
-    if get(ENV, "CHOLESKY_NO_PIN", "") != "1"
-        try
-            pinthreads(:cores)
-        catch e
-            println(stderr, "thread pinning unsupported here: ", sprint(showerror, e))
-        end
-    end
-    set_compute!(!noop)
-    impl = noop ? "julianoop" : "julia"
+    Sys.islinux() && pinthreads(:cores)
 
-    # Warm-up (JIT compilation)
-    for mode in modes, _ in 1:3
-        wt = gen_tiled_matrix(512, 16)
-        run_cholesky!(wt, 16, mode)
-        validate && cholesky_residual(512, 16, wt)
+    # print and write results
+    runtime_file_path = "runtimes_julia_threads_cholesky_"
+    if START_TILES != STOP_TILES
+        runtime_file_path *= "tile_"
     end
+    if START_SIZE != STOP_SIZE
+        runtime_file_path *= "size_"
+    end
+    runtime_file_path *= "$LOOP.txt"
 
-    sizes = (opts["size_start"], opts["size_stop"]); tl = (opts["tiles_start"], opts["tiles_stop"])
-    path = "runtimes_$(impl)_cholesky_" * (tl[1] != tl[2] ? "tile_" : "") * (sizes[1] != sizes[2] ? "size_" : "") * "$LOOP.txt"
-    header_pending = true
-    open(path, "a") do io
-        n_tiles = tl[1]
-        while n_tiles <= tl[2]
-            size = sizes[1]
-            while size <= sizes[2]
-                for _ in 1:LOOP
-                    header = "threads;problem_size;tile_size;n_tiles"
-                    values = "$(Threads.nthreads());$size;$(size ÷ n_tiles);$n_tiles"
-                    for mode in modes
-                        header *= ";" * mode
-                        if mode in TASK_MODES && n_tiles > opts["task_tiles_max"]
-                            values *= ";nan"; continue
-                        end
-                        tiles = gen_tiled_matrix(size, n_tiles)
-                        GC.gc()
-                        t = run_cholesky!(tiles, n_tiles, mode)
-                        values *= ";" * @sprintf("%.6f", t)
-                        if validate
-                            res = cholesky_residual(size, n_tiles, tiles)
-                            println("[validate] mode=$mode size=$size n_tiles=$n_tiles residual=$res")
-                            res <= 1e-10 || println(stderr, "Validation warning: variant '$mode' residual $res exceeds tolerance 1.0e-10 (size=$size, n_tiles=$n_tiles)")
-                        end
-                    end
-                    if header_pending
-                        header_pending = false
-                        println(header); println(io, header)
-                    end
-                    println(values); println(io, values); flush(io)
-                end
-                size *= 2
-            end
-            n_tiles *= 2
-        end
+    open(runtime_file_path, "a") do runtime_file
+        run_benchmark(runtime_file, combinations, LOOP, modes)
     end
 end
 
-main(ARGS)
+function run_benchmark(runtime_file, combinations, LOOP, modes)
+    n_threads = Threads.nthreads()
+    println("[threads] threads=$n_threads blas=", BLAS.get_config().loaded_libs[1].libname)
+
+    # Julia compiles on first use, so run every mode once before measuring
+    for mode in modes
+        tiled_matrix = gen_tiled_matrix(512, 32)
+        cholesky(tiled_matrix, mode)
+        ENABLE_VALIDATION && cholesky_residual(512, 32, tiled_matrix)
+    end
+
+    HEADER_FLAG = true
+    for (problem_size, n_tiles) in combinations, _ in 1:LOOP
+        # header for output file
+        header = "threads;problem_size;tile_size;n_tiles"
+        # runtime config and values
+        values = "$n_threads;$problem_size;$(problem_size ÷ n_tiles);$n_tiles"
+
+        for mode in modes
+            tiled_matrix = gen_tiled_matrix(problem_size, n_tiles)
+            # Collect the garbage of previous runs outside of the timed region
+            GC.gc()
+            runtime = cholesky(tiled_matrix, mode)
+
+            header *= ";$mode"
+            values *= @sprintf(";%.6f", runtime)
+
+            if ENABLE_VALIDATION
+                residual = cholesky_residual(problem_size, n_tiles, tiled_matrix)
+                report_residual(mode, problem_size, n_tiles, residual)
+            end
+        end
+
+        # print/write header only once
+        if HEADER_FLAG
+            HEADER_FLAG = false
+            println(header)
+            println(runtime_file, header)
+        end
+        # print/write runtimes
+        println(values)
+        println(runtime_file, values)
+        flush(runtime_file)
+    end
+end
+
+# Relative residual ||A - L L^T||_F / ||A||_F
+function report_residual(mode, problem_size, n_tiles, residual)
+    residual_tol = 1e-10
+    println("[validate] mode=$mode size=$problem_size n_tiles=$n_tiles residual=$residual")
+    if !(residual <= residual_tol)  # catches NaN too
+        println(stderr, "Validation warning: variant '$mode' residual $residual exceeds tolerance $residual_tol ",
+                "(size=$problem_size, n_tiles=$n_tiles)")
+    end
+end
+
+main()

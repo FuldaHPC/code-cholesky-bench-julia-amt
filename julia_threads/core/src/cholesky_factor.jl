@@ -3,15 +3,15 @@
 function cholesky_forkjoin_naive!(tiles::Matrix{Matrix{Float64}}, T::Int)
     for k in 1:T
         # POTRF: Compute Cholesky factor L
-        potrf!(tiles[k, k])
+        potrf(tiles[k, k])
         Threads.@threads :static for m in (k + 1):T
-            trsm!(tiles[k, k], tiles[m, k])
+            trsm(tiles[k, k], tiles[m, k])
         end
         # Dynamic scheduling due to triangular structure, outer loop only
         Threads.@threads :greedy for m in (k + 1):T
-            syrk!(tiles[m, m], tiles[m, k])
+            syrk(tiles[m, m], tiles[m, k])
             for n in (k + 1):(m - 1)
-                gemm!(tiles[m, k], tiles[n, k], tiles[m, n])
+                gemm(tiles[m, k], tiles[n, k], tiles[m, n])
             end
         end
     end
@@ -33,9 +33,9 @@ end
 function cholesky_forkjoin_collapse!(tiles::Matrix{Matrix{Float64}}, T::Int)
     for k in 1:T
         # POTRF: Compute Cholesky factor L
-        potrf!(tiles[k, k])
+        potrf(tiles[k, k])
         Threads.@threads :static for m in (k + 1):T
-            trsm!(tiles[k, k], tiles[m, k])
+            trsm(tiles[k, k], tiles[m, k])
         end
         # Collapsed trailing update, static schedule
         P = (T - k) * (T - k + 1) ÷ 2
@@ -44,9 +44,9 @@ function cholesky_forkjoin_collapse!(tiles::Matrix{Matrix{Float64}}, T::Int)
             m = k + r
             n = k + c
             if m == n
-                syrk!(tiles[m, m], tiles[m, k])
+                syrk(tiles[m, m], tiles[m, k])
             else
-                gemm!(tiles[m, k], tiles[n, k], tiles[m, n])
+                gemm(tiles[m, k], tiles[n, k], tiles[m, n])
             end
         end
     end
@@ -56,14 +56,14 @@ end
 function cholesky_task_sync!(tiles::Matrix{Matrix{Float64}}, T::Int)
     for k in 1:T
         # POTRF: Compute Cholesky factor L
-        potrf!(tiles[k, k])
+        potrf(tiles[k, k])
         @sync for m in (k + 1):T
-            Threads.@spawn trsm!(tiles[k, k], tiles[m, k])
+            Threads.@spawn trsm(tiles[k, k], tiles[m, k])
         end
         @sync for m in (k + 1):T
-            Threads.@spawn syrk!(tiles[m, m], tiles[m, k])
+            Threads.@spawn syrk(tiles[m, m], tiles[m, k])
             for n in (k + 1):(m - 1)
-                Threads.@spawn gemm!(tiles[m, k], tiles[n, k], tiles[m, n])
+                Threads.@spawn gemm(tiles[m, k], tiles[n, k], tiles[m, n])
             end
         end
     end
@@ -79,22 +79,22 @@ function cholesky_task_async!(tiles::Matrix{Matrix{Float64}}, T::Int)
     end
     for k in 1:T
         let dkk = done[k, k], A = tiles[k, k]
-            done[k, k] = Threads.@spawn (wait(dkk); potrf!(A))
+            done[k, k] = Threads.@spawn (wait(dkk); potrf(A))
         end
         for m in (k + 1):T
             let dL = done[k, k], dA = done[m, k], L = tiles[k, k], A = tiles[m, k]
-                done[m, k] = Threads.@spawn (wait(dL); wait(dA); trsm!(L, A))
+                done[m, k] = Threads.@spawn (wait(dL); wait(dA); trsm(L, A))
             end
         end
         for m in (k + 1):T
             let dB = done[m, k], dA = done[m, m], A = tiles[m, m], B = tiles[m, k]
-                done[m, m] = Threads.@spawn (wait(dB); wait(dA); syrk!(A, B))
+                done[m, m] = Threads.@spawn (wait(dB); wait(dA); syrk(A, B))
             end
             for n in (k + 1):(m - 1)
                 let dA = done[m, k], dB = done[n, k], dC = done[m, n],
                     A = tiles[m, k], B = tiles[n, k], C = tiles[m, n]
 
-                    done[m, n] = Threads.@spawn (wait(dA); wait(dB); wait(dC); gemm!(A, B, C))
+                    done[m, n] = Threads.@spawn (wait(dA); wait(dB); wait(dC); gemm(A, B, C))
                 end
             end
         end
@@ -139,13 +139,13 @@ function flow_run!(st::FlowState, M::Int, N::Int, K::Int)
         try
             if st.failure[] === nothing
                 if K == N == M
-                    potrf!(tiles[K, K])
+                    potrf(tiles[K, K])
                 elseif K == N
-                    trsm!(tiles[K, K], tiles[M, K])
+                    trsm(tiles[K, K], tiles[M, K])
                 elseif N == M
-                    syrk!(tiles[M, M], tiles[M, K])
+                    syrk(tiles[M, M], tiles[M, K])
                 else
-                    gemm!(tiles[M, K], tiles[N, K], tiles[M, N])
+                    gemm(tiles[M, K], tiles[N, K], tiles[M, N])
                 end
             end
         catch err
@@ -202,3 +202,7 @@ const VARIANTS = Dict{String,Function}(
     "task_async" => cholesky_task_async!,
     "task_dataflow" => cholesky_task_dataflow!,
 )
+
+function right_looking_cholesky_tiled(variant, tiled_matrix)
+    VARIANTS[variant](tiled_matrix, size(tiled_matrix, 1))
+end
