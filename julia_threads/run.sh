@@ -23,12 +23,15 @@ srun --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_julia_threads" \
   --tiles_start 4 \
   --tiles_stop 1024
 
-# Task variants: one Julia task per tile operation, so stop at 128 tiles
-srun --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_julia_threads" \
-  --threads 128 \
-  --modes task_sync,task_async,task_dataflow \
-  --loop 20 \
-  --size_start 65536 \
-  --size_stop 65536 \
-  --tiles_start 4 \
-  --tiles_stop 128
+# Task variants: every variant in its own process, so that the stacks of the waiting tasks of
+# task_sync and task_async (see README.md) do not affect the other variants
+for MODE in task_sync task_async task_dataflow; do
+  srun --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_julia_threads" \
+    --threads 128 \
+    --modes "$MODE" \
+    --loop 20 \
+    --size_start 65536 \
+    --size_stop 65536 \
+    --tiles_start 4 \
+    --tiles_stop 1024
+done
