@@ -1,0 +1,107 @@
+#!/bin/bash
+# Usage: compile.sh
+#
+# Installs the Julia packages into build/ and writes the start script build/cholesky_julia_threads. The benchmark itself is compiled by Julia at run time.
+#
+# Project options can be overridden via environment variables:
+#   ENABLE_MKL          ON|OFF  (default OFF) - use Intel oneMKL instead of OpenBLAS (needs MKLROOT)
+#   ENABLE_VALIDATION   ON|OFF  (default OFF) - residual check after each factorization
+#   DISABLE_COMPUTATION ON|OFF  (default OFF) - replace BLAS/tile-gen with no-ops
+#
+# Examples:
+#   ./compile.sh
+#   ENABLE_MKL=ON ./compile.sh
+#   ENABLE_VALIDATION=ON ./compile.sh
+#   DISABLE_COMPUTATION=ON ./compile.sh
+################################################################################
+set -e # Exit immediately if a command exits with a non-zero status.
+
+################################################################################
+# Project options (env-var overridable)
+################################################################################
+: "${ENABLE_MKL:=OFF}"
+: "${ENABLE_VALIDATION:=OFF}"
+: "${DISABLE_COMPUTATION:=OFF}"
+
+for var in ENABLE_MKL ENABLE_VALIDATION DISABLE_COMPUTATION; do
+  case "${!var}" in
+  ON | OFF) ;;
+  *)
+    echo "Error: $var must be ON or OFF (got '${!var}')." >&2
+    exit 1
+    ;;
+  esac
+done
+
+if [[ "$ENABLE_VALIDATION" == "ON" && "$DISABLE_COMPUTATION" == "ON" ]]; then
+  echo "Error: ENABLE_VALIDATION and DISABLE_COMPUTATION are mutually exclusive:" >&2
+  echo "       residual validation needs a real factorization to check against." >&2
+  exit 1
+fi
+
+# Julia loads the MKL at run time, so its path is written into build/options.jl
+MKL_LIB=""
+if [[ "$ENABLE_MKL" == "ON" ]]; then
+  MKL_LIB="${MKLROOT:-}/lib/libmkl_rt.so"
+  if [[ ! -f "$MKL_LIB" ]]; then
+    echo "Error: ENABLE_MKL=ON, but $MKL_LIB does not exist. Load oneMKL first, so that MKLROOT is set." >&2
+    exit 1
+  fi
+fi
+
+################################################################################
+# Configurations
+################################################################################
+if command -v spack &>/dev/null; then
+  echo "Spack command found. Loading libraries."
+  # Julia built against the sequential OpenBLAS of the other runtimes (see README.md)
+  spack load julia@1.12.6 ^openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none ||
+    echo "Could not load julia with Spack. Relying on julia in PATH."
+else
+  echo "Spack command not found. Relying on julia in PATH."
+fi
+
+################################################################################
+# Install packages
+################################################################################
+rm -rf build && mkdir build
+
+echo "Options:"
+echo "  ENABLE_MKL          = $ENABLE_MKL"
+echo "  ENABLE_VALIDATION   = $ENABLE_VALIDATION"
+echo "  DISABLE_COMPUTATION = $DISABLE_COMPUTATION"
+
+cat >build/options.jl <<OPTIONS
+const MKL_LIB = "$MKL_LIB"
+const ENABLE_VALIDATION = $([[ "$ENABLE_VALIDATION" == "ON" ]] && echo true || echo false)
+const DISABLE_COMPUTATION = $([[ "$DISABLE_COMPUTATION" == "ON" ]] && echo true || echo false)
+OPTIONS
+
+cp Project.toml build/
+julia --project=build -e '
+    using Pkg
+    Pkg.instantiate()'
+
+# Start script: Julia needs the number of threads on its own command line. No interactive thread (",0"),
+# so that every thread runs tile operations.
+cat >build/cholesky_julia_threads <<SCRIPT
+#!/bin/bash
+THREADS=auto
+for ((i = 1; i <= \$#; i++)); do
+  case "\${!i}" in
+  --threads) j=\$((i + 1)) && THREADS="\${!j}" ;;
+  --threads=*) THREADS="\${!i#*=}" ;;
+  esac
+done
+exec "$(command -v julia)" --project="$PWD/build" -t "\$THREADS,0" "$PWD/main.jl" "\$@"
+SCRIPT
+chmod +x build/cholesky_julia_threads
+
+# Example
+# ./build/cholesky_julia_threads \
+# --threads 128 \
+# --loop 1 \
+# --size_start 65536 \
+# --size_stop 65536 \
+# --tiles_start 64 \
+# --tiles_stop 64
