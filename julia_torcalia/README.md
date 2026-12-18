@@ -68,4 +68,4 @@ The matrices are generated with the same seeds and the same scheme as in the oth
 
 Torcalia initializes MPI when it is loaded. The benchmark runs on one node only, so `run.sh` starts it with `srun --mpi=none`; with Slurm's PMIx plugin, the MPI library that comes with Julia aborts.
 
-Torcalia keeps the descriptors of all tasks until the program ends, about 10 KB per task. This limits the variants with one task per tile operation to about 128 tiles per dimension (see `run.sh`). The fork-join variants start a new process per tile count, and from 512 tiles on the 20 runs are split over several processes.
+Torcalia keeps the descriptors of all tasks until the program ends, about 2 KB per task. `run.sh` therefore starts a new process per tile count, from 256 tiles on one per task variant, and from 512 tiles on splits the 20 runs over several processes.
