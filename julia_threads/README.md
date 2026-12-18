@@ -61,4 +61,4 @@ Julia compiles a function when it is called for the first time. Every variant th
 
 The matrices are generated with the same seeds and the same scheme as in the other runtimes, but with Julia's random numbers, so their entries differ.
 
-The task variants create one Julia task per tile operation, each with its own stack. `run.sh` therefore runs them up to 128 tiles per dimension. With transparent huge pages set to `always`, every waiting task of `task_sync` and `task_async` can get a 2 MiB page for its stack, which makes these two variants slow and memory-hungry long before that.
+The task variants create one Julia task per tile operation, each with its own stack. With transparent huge pages set to `always`, every waiting task of `task_sync` and `task_async` can get a 2 MiB page for its stack, which makes these two variants slow and memory-hungry at large tile counts. `run.sh` therefore runs every task variant in its own process.
