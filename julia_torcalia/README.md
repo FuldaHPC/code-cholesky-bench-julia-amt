@@ -25,10 +25,10 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 | [Torcalia.jl](https://github.com/CEID-HPCLAB/Torcalia.jl) 0.1.3 | ✓ (installed by `compile.sh`) |
 
 ```bash
-spack install julia@1.12.6 cpu_target=native ^openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none
+spack install julia@1.12.6 cpu_target=native %%gcc@14 ^openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none
 ```
 
-This needs a recent Spack package repository (`v2026.10.1`). `cpu_target=native` is Julia's own default; without it, the Spack build fails on Zen 5. The OpenBLAS version and `dpotrf` for the diagonal tiles are agreed upon with the Cholesky-Bench developers, so that all runtimes use the same kernels.
+This needs a recent Spack package repository (`v2026.10.1`). `cpu_target=native` is Julia's own default; without it, the Spack build fails on Zen 5. `%%gcc@14` builds Julia and its dependencies with GCC 14, because the LLVM 18 of Julia 1.12 does not build with GCC 16. The OpenBLAS version and `dpotrf` for the diagonal tiles are agreed upon with the Cholesky-Bench developers, so that all runtimes use the same kernels.
 
 Without Spack, `compile.sh` uses the Julia 1.12 in `PATH`. Julia then comes with its own OpenBLAS; set `CHOLESKY_BLAS_LIB` to the path of a sequential OpenBLAS library with the options above to replace it.
 
