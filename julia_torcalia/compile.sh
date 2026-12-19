@@ -78,8 +78,8 @@ const ENABLE_VALIDATION = $([[ "$ENABLE_VALIDATION" == "ON" ]] && echo true || e
 const DISABLE_COMPUTATION = $([[ "$DISABLE_COMPUTATION" == "ON" ]] && echo true || echo false)
 OPTIONS
 
-# Torcalia 0.1.3 is not in the Julia registry.
-git clone --quiet --depth 1 --branch v0.1.3 https://github.com/CEID-HPCLAB/Torcalia.jl build/Torcalia.jl
+# Torcalia 0.2.0 is not in the Julia registry.
+git clone --quiet --depth 1 --branch v0.2.0 https://github.com/CEID-HPCLAB/Torcalia.jl build/Torcalia.jl
 
 cp Project.toml build/
 julia --project=build -e '
