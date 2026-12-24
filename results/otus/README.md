@@ -42,23 +42,23 @@ The runtime name in the CSVs is `hpx`, which means HPX with `--placement=owner`.
   - Each step is its own process, started with `srun --cpu-bind=cores`, with 20 repetitions.
   - Tile sweep: N = 65536 with 16 … 512 tiles per dimension.
   - Size sweep: N = 256 … 32768 with 16, 32, 64 and 128 tiles, as in the paper. N = 65536 comes from the tile sweep.
-  - 16 tiles at N = 65536 hit the time limit of its step after 10 runs. A second process measures the other 10, and the samples are pooled (in progress).
+  - 16 tiles at N = 65536 hit the time limit of its step after 10 runs. A second process measured the other 10, and the samples are pooled.
 - **Validation:** a separate build with validation enabled, run with 32 threads at N = 2048 with 16 and 64 tiles. All six variants gave identical residuals: 2.2e-16 with 16 tiles and 4.0e-16 with 64 tiles. The timing build does not validate.
 
 ## Results
 
 ### N = 65536
 
-Median over 20 runs (16 tiles: 10 runs so far), in seconds. The difference between the fastest and the slowest run is 0–7 % for every point except `loop_flat` at 512 tiles (11 %).
+Median over 20 runs, in seconds. The difference between the fastest and the slowest run is 0–7 % for every point except `loop_flat` at 512 tiles (11 %).
 
 | Variant | 16 tiles | 32 | 64 | 128 | 256 | 512 |
 |---|---|---|---|---|---|---|
-| `async_future` | 47.69 | 14.86 | 9.33 | **8.86** | 9.41 | 24.97 |
-| `async_void` | 47.72 | 14.66 | 9.37 | **8.86** | 9.46 | 28.36 |
-| `sync_future` | 60.80 | 20.03 | 11.88 | 9.85 | 9.63 | 22.11 |
-| `loop_flat` | 61.90 | 20.60 | 12.42 | 10.11 | 9.92 | 14.27 |
-| `loop_two` | 64.43 | 26.87 | 19.11 | 15.56 | 10.85 | 13.61 |
-| `loop_one` | 236.65 | 115.65 | 60.32 | 32.50 | 19.56 | 18.64 |
+| `async_future` | 47.48 | 14.86 | 9.33 | **8.86** | 9.41 | 24.97 |
+| `async_void` | 47.48 | 14.66 | 9.37 | **8.86** | 9.46 | 28.36 |
+| `sync_future` | 60.61 | 20.03 | 11.88 | 9.85 | 9.63 | 22.11 |
+| `loop_flat` | 61.56 | 20.60 | 12.42 | 10.11 | 9.92 | 14.27 |
+| `loop_two` | 64.01 | 26.87 | 19.11 | 15.56 | 10.85 | 13.61 |
+| `loop_one` | 236.58 | 115.65 | 60.32 | 32.50 | 19.56 | 18.64 |
 
 - The fastest variants are `async_future` and `async_void` at 128 tiles, 8.86 s or 10.6 TFlop/s. Between 64 and 256 tiles they stay within 7 % of that.
 - At 512 tiles (edge 128), the order turns around. The future-based variants become 2.7–3× slower than at 128 tiles, while the loop variants stay at about 14 s. The cause was not investigated.
@@ -78,7 +78,7 @@ Median over 20 runs (16 tiles: 10 runs so far), in seconds. The difference betwe
 | 8192 | 0.156 | 0.062 | **0.036** | 0.122 |
 | 16384 | 0.90 | 0.35 | **0.20** | 0.32 |
 | 32768 | 5.77 | 2.16 | 1.27 | **1.24** |
-| 65536 | 47.7 | 14.7 | 9.33 | **8.86** |
+| 65536 | 47.5 | 14.7 | 9.33 | **8.86** |
 
   As in the paper, the best tile count grows with N: 16 tiles up to N = 1024, 32 tiles at N = 4096, 64 tiles at N = 8192 and 16384, and 64 or 128 tiles from N = 32768 on.
 - **Small N:** at 16 and 32 tiles the future-based variants are fastest at every N except N = 256 with 32 tiles (`loop_one`). At 64 and 128 tiles the loop variants are fastest up to N = 4096 and N = 16384. The future-based variants have a floor of about 0.04 s at 64 tiles and 0.35–0.45 s at 128 tiles, so at these sizes the 64- and 128-tile curves show the cost of the runtime per task.
@@ -99,5 +99,3 @@ The original paper (arXiv 2606.11937) measured one 128-core AMD Zen 2 node with 
 | OpenMP with GCC against LLVM | – | all |
 
 Also not measured: HPX without task placement on the new OpenBLAS, the runtimes added in this fork (StarPU, TTG, C++ standard, Torcalia, Julia Threads), other thread counts, and more than one node.
-
-**In progress (2026-12-24):** the second 10 runs of 16 tiles at N = 65536. Until they are added, this point has 10 runs and a hollow marker in the figures.
