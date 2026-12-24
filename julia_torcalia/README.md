@@ -20,9 +20,9 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 
 | Dependency | |
 |---|---|
-| Julia 1.12 | ✓ (Torcalia 0.2.0 does not support newer versions) |
+| Julia 1.12 | ✓ (Torcalia 1.0.0 supports 1.11 to 1.14) |
 | OpenBLAS develop, pinned to e4a2fad (sequential, `+ilp64 symbol_suffix=64_`) | ✓ (comes with Julia when installed via Spack) |
-| [Torcalia.jl](https://github.com/CEID-HPCLAB/Torcalia.jl) 0.2.0 | ✓ (installed by `compile.sh`) |
+| [Torcalia.jl](https://github.com/CEID-HPCLAB/Torcalia.jl) 1.0.0 | ✓ (installed by `compile.sh`) |
 
 ```bash
 spack install julia@1.12.6 cpu_target=native %%gcc@14 ^openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none
