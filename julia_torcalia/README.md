@@ -16,21 +16,22 @@ There is no variant that passes the tiles through the futures (HPX `async_future
 
 ## Dependencies
 
-Common dependencies are listed in the [top-level README](../README.md#dependencies). CMake is not needed, GCC only to build Julia.
+Common dependencies are listed in the [top-level README](../README.md#dependencies). CMake is not needed, GCC only to build OpenBLAS.
 
 | Dependency | |
 |---|---|
-| Julia 1.12 | ✓ (Torcalia 1.0.0 supports 1.11 to 1.14) |
-| OpenBLAS develop, pinned to e4a2fad (sequential, `+ilp64 symbol_suffix=64_`) | ✓ (comes with Julia when installed via Spack) |
+| Julia 1.13 | ✓ (Torcalia 1.0.0 supports 1.11 to 1.14) |
+| OpenBLAS develop, pinned to e4a2fad (sequential, `+ilp64 symbol_suffix=64_`) | ✓ |
 | [Torcalia.jl](https://github.com/CEID-HPCLAB/Torcalia.jl) 1.0.0 | ✓ (installed by `compile.sh`) |
 
 ```bash
-spack install julia@1.12.6 cpu_target=native %%gcc@14 ^openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none
+juliaup add 1.13 && juliaup default 1.13
+spack install openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none +ilp64 symbol_suffix=64_ %gcc@14
 ```
 
-This needs a recent Spack package repository (`v2026.10.1`). `cpu_target=native` is Julia's own default; without it, the Spack build fails on Zen 5. `%%gcc@14` builds Julia and its dependencies with GCC 14, because the LLVM 18 of Julia 1.12 does not build with GCC 16. The OpenBLAS version and `dpotrf` for the diagonal tiles are agreed upon with the Cholesky-Bench developers, so that all runtimes use the same kernels.
+Julia comes from [juliaup](https://github.com/JuliaLang/juliaup) or as a download from [julialang.org](https://julialang.org/downloads/), because Spack has no recipe for Julia 1.13 yet. `compile.sh` uses the `julia` in `PATH` and writes the path of the Spack OpenBLAS into the start script. The OpenBLAS version and `dpotrf` for the diagonal tiles are agreed upon with the Cholesky-Bench developers, so that all runtimes use the same kernels.
 
-Without Spack, `compile.sh` uses the Julia 1.12 in `PATH`. Julia then comes with its own OpenBLAS; set `CHOLESKY_BLAS_LIB` to the path of a sequential OpenBLAS library with the options above to replace it.
+Without Spack, Julia uses the OpenBLAS it comes with; set `CHOLESKY_BLAS_LIB` to the path of a sequential OpenBLAS library with the options above to replace it.
 
 ## Build
 
