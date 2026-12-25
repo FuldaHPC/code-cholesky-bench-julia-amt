@@ -53,14 +53,25 @@ fi
 ################################################################################
 # Configurations
 ################################################################################
+BLAS_LIB=""
 if command -v spack &>/dev/null; then
-  echo "Spack command found. Loading libraries."
-  # Julia built against the sequential OpenBLAS of the other runtimes (see README.md)
-  spack load julia@1.12.6 ^openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none ||
-    echo "Could not load julia with Spack. Relying on julia in PATH."
+  echo "Spack command found. Looking for OpenBLAS."
+  # Sequential OpenBLAS of the other runtimes, with the ILP64 interface that Julia needs (see README.md)
+  if OPENBLAS_PREFIX="$(spack location -i openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none +ilp64 symbol_suffix=64_ %gcc@14)"; then
+    BLAS_LIB="$OPENBLAS_PREFIX/lib/libopenblas64_.so"
+  else
+    echo "Could not find OpenBLAS with Spack. Relying on CHOLESKY_BLAS_LIB or the OpenBLAS of Julia."
+  fi
 else
-  echo "Spack command not found. Relying on julia in PATH."
+  echo "Spack command not found. Relying on CHOLESKY_BLAS_LIB or the OpenBLAS of Julia."
 fi
+
+# Julia itself is taken from PATH
+if ! command -v julia &>/dev/null; then
+  echo "Error: julia not found in PATH. Install Julia 1.13 (see README.md)." >&2
+  exit 1
+fi
+julia --startup-file=no -e 'VERSION >= v"1.13" || (println(stderr, "Error: Julia 1.13 or newer is required, found $VERSION."); exit(1))'
 
 ################################################################################
 # Install packages
@@ -88,10 +99,17 @@ julia --project=build -e '
     Pkg.develop(path = "build/Torcalia.jl/Torcalia")
     Pkg.instantiate()'
 
+# The Spack OpenBLAS is the default of the start script, CHOLESKY_BLAS_LIB in the environment has priority
+BLAS_EXPORT=""
+if [[ -n "$BLAS_LIB" ]]; then
+  BLAS_EXPORT="export CHOLESKY_BLAS_LIB=\"\${CHOLESKY_BLAS_LIB:-$BLAS_LIB}\""
+fi
+
 # Start script: Julia needs the number of threads on its own command line. Torcalia does not support
 # interactive threads (",0").
 cat >build/cholesky_julia_torcalia <<SCRIPT
 #!/bin/bash
+$BLAS_EXPORT
 THREADS=auto
 for ((i = 1; i <= \$#; i++)); do
   case "\${!i}" in
