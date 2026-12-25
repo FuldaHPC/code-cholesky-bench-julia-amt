@@ -22,6 +22,10 @@ jobs:
           packages_ref: v2026.10.1
           buildcache: true
 
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: "1.13"
+
       - name: Add binary cache mirror
         run: |
           spack mirror add --oci-username-variable GITHUB_USER --oci-password-variable GITHUB_TOKEN \
@@ -31,17 +35,16 @@ jobs:
         run: |
           spack compiler find
           spack external find --exclude openssl
-          spack install --no-check-signature julia@1.12.6 cpu_target=native %%gcc@14 ^openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none
+          spack install --no-check-signature openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none +ilp64 symbol_suffix=64_ %gcc@14
 
       - name: Push to binary cache
         run: |
           spack buildcache push --base-image ubuntu:24.04 --unsigned --update-index \
-            ci-buildcache julia@1.12.6 os=ubuntu24.04
+            ci-buildcache openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none +ilp64 os=ubuntu24.04
 
       - name: Build and validate
         working-directory: julia_threads
         run: |
-          eval $(spack load --sh julia@1.12.6 ^openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none)
           ENABLE_VALIDATION=ON ./compile.sh
           ./build/cholesky_julia_threads \
             --threads 2 \
